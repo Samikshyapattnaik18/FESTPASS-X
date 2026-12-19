@@ -1,0 +1,6 @@
+{
+  "name": "FESTPASS X",
+  "description": "Smart Campus Event Pass and QR-Based Check-In System with atomic verification, workshop occupancy tracking, offline IndexedDB synchronization, and role-based audit logging.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

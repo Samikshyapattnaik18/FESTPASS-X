@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "Workshop": {
+      "title": "Workshop",
+      "description": "Campus event workshop track with configurable capacity and live registration/check-in counters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "track": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "venue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "schedule": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "instructor": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "capacity": { "type": "integer" },
+        "registeredCount": { "type": "integer" },
+        "checkedInCount": { "type": "integer" },
+        "isDemo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "code",
+        "title",
+        "track",
+        "venue",
+        "schedule",
+        "instructor",
+        "description",
+        "capacity",
+        "registeredCount",
+        "checkedInCount",
+        "isDemo",
+        "updatedAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized staff role document controlling RBAC access to admin dashboards, scanning, and audit logs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "gate_operator", "viewer"] },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Pre-authorized Google email role invitation created by Super Admin before first staff sign-in.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "gate_operator", "viewer"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "createdByUid", "createdAt"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Private student registration record containing PII (email, roll number, college). Strictly isolated to owner or staff.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "rollNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Za-z0-9\\-_/]+$" },
+        "college": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "workshopIds": { "type": "array" },
+        "passToken": { "type": "string", "minLength": 23, "maxLength": 23, "pattern": "^FPX-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$" },
+        "isDemo": { "type": "boolean" },
+        "registeredAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "rollNumber",
+        "college",
+        "workshopIds",
+        "passToken",
+        "isDemo",
+        "registeredAt",
+        "updatedAt"
+      ]
+    },
+    "EventPass": {
+      "title": "EventPass",
+      "description": "Opaque QR verification pass registry. Excludes private email address.",
+      "type": "object",
+      "properties": {
+        "passToken": { "type": "string", "minLength": 23, "maxLength": 23, "pattern": "^FPX-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "rollNumber": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Za-z0-9\\-_/]+$" },
+        "workshopIds": { "type": "array" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["passToken", "studentUid", "studentName", "rollNumber", "workshopIds", "isDemo", "createdAt"]
+    },
+    "WorkshopRegistration": {
+      "title": "WorkshopRegistration",
+      "description": "Deterministic seat allocation record keyed by studentUid_workshopId to prevent duplicate workshop enrollment.",
+      "type": "object",
+      "properties": {
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workshopId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passToken": { "type": "string", "minLength": 23, "maxLength": 23, "pattern": "^FPX-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentUid", "workshopId", "passToken", "createdAt"]
+    },
+    "AttendanceCheckIn": {
+      "title": "AttendanceCheckIn",
+      "description": "Atomic check-in document keyed by passToken_workshopId to mathematically prevent duplicate entries across gates.",
+      "type": "object",
+      "properties": {
+        "attendanceId": { "type": "string", "minLength": 5, "maxLength": 128 },
+        "scanId": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "passToken": { "type": "string", "minLength": 23, "maxLength": 23, "pattern": "^FPX-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "rollNumber": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "workshopId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "workshopTitle": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "gateId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9\\-_]+$" },
+        "operatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "operatorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["online", "offline"] },
+        "status": { "type": "string", "enum": ["verified"] },
+        "scannedAt": { "type": "string", "format": "date-time" },
+        "syncedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "attendanceId",
+        "scanId",
+        "passToken",
+        "studentUid",
+        "studentName",
+        "rollNumber",
+        "workshopId",
+        "workshopTitle",
+        "gateId",
+        "operatorUid",
+        "operatorEmail",
+        "mode",
+        "status",
+        "scannedAt",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit record capturing valid, invalid, duplicate, wrong workshop, capacity, and offline sync scan events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128 },
+        "scanId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "passToken": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentName": { "type": "string", "maxLength": 80 },
+        "rollNumber": { "type": "string", "maxLength": 32 },
+        "workshopId": { "type": "string", "maxLength": 64 },
+        "workshopTitle": { "type": "string", "maxLength": 100 },
+        "gateId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "operatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "operatorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["online", "offline"] },
+        "outcome": {
+          "type": "string",
+          "enum": ["valid", "invalid", "duplicate", "wrong_workshop", "capacity_exceeded", "conflict_rejected"]
+        },
+        "message": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "scannedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "scanId",
+        "passToken",
+        "gateId",
+        "operatorUid",
+        "operatorEmail",
+        "mode",
+        "outcome",
+        "message",
+        "scannedAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workshops/{workshopId}": {
+      "schema": { "$ref": "#/entities/Workshop" },
+      "description": "Public workshop catalog with capacity and atomic attendance/registration counters."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "RBAC staff role directory."
+    },
+    "/staffInvites/{email}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Pre-authorized Google email role invitations managed by Super Admin."
+    },
+    "/students/{uid}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Private student registration records with PII isolated to owner or staff."
+    },
+    "/passes/{passToken}": {
+      "schema": { "$ref": "#/entities/EventPass" },
+      "description": "Opaque QR token registry without private student email addresses."
+    },
+    "/registrations/{regId}": {
+      "schema": { "$ref": "#/entities/WorkshopRegistration" },
+      "description": "Deterministic seat lock documents (studentUid_workshopId)."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceCheckIn" },
+      "description": "Deterministic atomic check-in ledger (passToken_workshopId)."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only security and scan audit logs."
+    }
+  }
+}

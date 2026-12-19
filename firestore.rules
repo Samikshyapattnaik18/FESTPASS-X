@@ -1,0 +1,412 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'samikshyapattnaik18@gmail.com';
+    }
+
+    function adminDocPath(uid) {
+      return /databases/$(database)/documents/admins/$(uid);
+    }
+
+    function isRegisteredAdmin() {
+      return isVerifiedUser() && exists(adminDocPath(request.auth.uid));
+    }
+
+    function adminRole() {
+      return get(adminDocPath(request.auth.uid)).data.role;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (isRegisteredAdmin() && adminRole() == 'super_admin');
+    }
+
+    function isOperatorOrAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isRegisteredAdmin() && (adminRole() == 'super_admin' || adminRole() == 'gate_operator')
+      );
+    }
+
+    function isStaff() {
+      return isBootstrappedSuperAdmin() || isRegisteredAdmin();
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 120 && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
+    }
+
+    function isValidPassToken(token) {
+      return token is string && token.size() == 23 && token.matches('^FPX-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}$');
+    }
+
+    function isValidWorkshopIdList(listVal) {
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 4 && listVal[0] is string && listVal[0].size() <= 64;
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidWorkshop(data, workshopId) {
+      return data.keys().hasAll([
+          'id', 'code', 'title', 'track', 'venue', 'schedule',
+          'instructor', 'description', 'capacity', 'registeredCount',
+          'checkedInCount', 'isDemo', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'title', 'track', 'venue', 'schedule',
+          'instructor', 'description', 'capacity', 'registeredCount',
+          'checkedInCount', 'isDemo', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == workshopId && data.id.size() >= 2 && data.id.size() <= 64 &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9\\-]+$') &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.track is string && data.track.size() >= 2 && data.track.size() <= 64 &&
+        data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 120 &&
+        data.schedule is string && data.schedule.size() >= 2 && data.schedule.size() <= 80 &&
+        data.instructor is string && data.instructor.size() >= 2 && data.instructor.size() <= 80 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 5000 &&
+        data.registeredCount is int && data.registeredCount >= 0 && data.registeredCount <= data.capacity &&
+        data.checkedInCount is int && data.checkedInCount >= 0 && data.checkedInCount <= data.capacity &&
+        data.isDemo is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'assignedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'assignedByUid', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == uid && isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.role in ['super_admin', 'gate_operator', 'viewer'] &&
+        data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data, emailKey) {
+      return data.keys().hasAll(['email', 'name', 'role', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'name', 'role', 'createdByUid', 'createdAt']) &&
+        isValidEmail(data.email) && data.email.lower() == emailKey.lower() &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.role in ['super_admin', 'gate_operator', 'viewer'] &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStudent(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'rollNumber', 'college',
+          'workshopIds', 'passToken', 'isDemo', 'registeredAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'rollNumber', 'college',
+          'workshopIds', 'passToken', 'isDemo', 'registeredAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == uid && isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        isValidEmail(data.email) &&
+        data.rollNumber is string && data.rollNumber.size() >= 3 && data.rollNumber.size() <= 32 &&
+        data.rollNumber.matches('^[A-Za-z0-9\\-_/]+$') &&
+        data.college is string && data.college.size() >= 2 && data.college.size() <= 120 &&
+        isValidWorkshopIdList(data.workshopIds) &&
+        isValidPassToken(data.passToken) &&
+        data.isDemo is bool &&
+        data.registeredAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPass(data, passToken) {
+      return data.keys().hasAll([
+          'passToken', 'studentUid', 'studentName', 'rollNumber',
+          'workshopIds', 'isDemo', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'passToken', 'studentUid', 'studentName', 'rollNumber',
+          'workshopIds', 'isDemo', 'createdAt'
+        ]) &&
+        isValidPassToken(data.passToken) && data.passToken == passToken &&
+        data.studentUid is string && isValidId(data.studentUid) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80 &&
+        data.rollNumber is string && data.rollNumber.size() >= 3 && data.rollNumber.size() <= 32 &&
+        data.rollNumber.matches('^[A-Za-z0-9\\-_/]+$') &&
+        isValidWorkshopIdList(data.workshopIds) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRegistration(data, regId) {
+      return data.keys().hasAll(['studentUid', 'workshopId', 'passToken', 'createdAt']) &&
+        data.keys().hasOnly(['studentUid', 'workshopId', 'passToken', 'createdAt']) &&
+        data.studentUid is string && isValidId(data.studentUid) &&
+        data.workshopId is string && isValidId(data.workshopId) &&
+        regId == data.studentUid + '_' + data.workshopId &&
+        isValidPassToken(data.passToken) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAttendance(data, attendanceId) {
+      return data.keys().hasAll([
+          'attendanceId', 'scanId', 'passToken', 'studentUid', 'studentName',
+          'rollNumber', 'workshopId', 'workshopTitle', 'gateId',
+          'operatorUid', 'operatorEmail', 'mode', 'status', 'scannedAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'attendanceId', 'scanId', 'passToken', 'studentUid', 'studentName',
+          'rollNumber', 'workshopId', 'workshopTitle', 'gateId',
+          'operatorUid', 'operatorEmail', 'mode', 'status', 'scannedAt', 'syncedAt', 'createdAt'
+        ]) &&
+        data.attendanceId is string && data.attendanceId == attendanceId &&
+        attendanceId == data.passToken + '_' + data.workshopId &&
+        data.scanId is string && data.scanId.size() >= 4 && data.scanId.size() <= 64 &&
+        isValidPassToken(data.passToken) &&
+        data.studentUid is string && isValidId(data.studentUid) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80 &&
+        data.rollNumber is string && data.rollNumber.size() >= 3 && data.rollNumber.size() <= 32 &&
+        data.workshopId is string && isValidId(data.workshopId) &&
+        data.workshopTitle is string && data.workshopTitle.size() >= 2 && data.workshopTitle.size() <= 100 &&
+        data.gateId is string && data.gateId.size() >= 2 && data.gateId.size() <= 32 &&
+        data.gateId.matches('^[A-Z0-9\\-_]+$') &&
+        data.operatorUid is string && isValidId(data.operatorUid) &&
+        isValidEmail(data.operatorEmail) &&
+        data.mode in ['online', 'offline'] &&
+        data.status == 'verified' &&
+        data.scannedAt is string && data.scannedAt.size() >= 10 && data.scannedAt.size() <= 64 &&
+        (!('syncedAt' in data) || (data.syncedAt is string && data.syncedAt.size() <= 64)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'scanId', 'passToken', 'gateId', 'operatorUid',
+          'operatorEmail', 'mode', 'outcome', 'message', 'scannedAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'scanId', 'passToken', 'studentName', 'rollNumber',
+          'workshopId', 'workshopTitle', 'gateId', 'operatorUid',
+          'operatorEmail', 'mode', 'outcome', 'message', 'scannedAt', 'createdAt'
+        ]) &&
+        data.id is string && data.id == logId && isValidId(data.id) &&
+        data.scanId is string && data.scanId.size() >= 2 && data.scanId.size() <= 64 &&
+        data.passToken is string && data.passToken.size() >= 1 && data.passToken.size() <= 80 &&
+        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 80)) &&
+        (!('rollNumber' in data) || (data.rollNumber is string && data.rollNumber.size() <= 32)) &&
+        (!('workshopId' in data) || (data.workshopId is string && data.workshopId.size() <= 64)) &&
+        (!('workshopTitle' in data) || (data.workshopTitle is string && data.workshopTitle.size() <= 100)) &&
+        data.gateId is string && data.gateId.size() >= 2 && data.gateId.size() <= 32 &&
+        data.operatorUid is string && isValidId(data.operatorUid) &&
+        isValidEmail(data.operatorEmail) &&
+        data.mode in ['online', 'offline'] &&
+        data.outcome in ['valid', 'invalid', 'duplicate', 'wrong_workshop', 'capacity_exceeded', 'conflict_rejected'] &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 300 &&
+        data.scannedAt is string && data.scannedAt.size() >= 10 && data.scannedAt.size() <= 64 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---- Startup Connection Check ----
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // ---- Workshops Catalog ----
+    match /workshops/{workshopId} {
+      allow get: if isValidId(workshopId);
+      allow list: if true;
+      allow create: if isSuperAdmin() &&
+        isValidId(workshopId) &&
+        isValidWorkshop(incoming(), workshopId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workshopId) &&
+        isValidWorkshop(incoming(), workshopId) &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            // Action: Student registers atomically for this workshop (+1 registeredCount)
+            isVerifiedUser() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt']) &&
+            incoming().registeredCount == existing().registeredCount + 1 &&
+            incoming().registeredCount <= existing().capacity &&
+            !exists(/databases/$(database)/documents/registrations/$(request.auth.uid + '_' + workshopId)) &&
+            existsAfter(/databases/$(database)/documents/registrations/$(request.auth.uid + '_' + workshopId))
+          ) ||
+          (
+            // Action: Gate operator/admin increments checkedInCount by 1
+            isOperatorOrAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['checkedInCount', 'updatedAt']) &&
+            incoming().checkedInCount == existing().checkedInCount + 1 &&
+            incoming().checkedInCount <= existing().capacity
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(workshopId);
+    }
+
+    // ---- RBAC Admins Directory ----
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid) &&
+        isValidAdminMember(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            // Action: Pre-invited verified staff claims their exact assigned role
+            isOwner(uid) &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())) &&
+            incoming().role == get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.role &&
+            incoming().assignedByUid == get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.createdByUid
+          )
+        );
+      allow update: if isSuperAdmin() &&
+        isValidId(uid) &&
+        isValidAdminMember(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // ---- Pre-authorized Staff Invites ----
+    match /staffInvites/{emailKey} {
+      allow get: if isSuperAdmin() || (isVerifiedUser() && emailKey == request.auth.token.email.lower());
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidStaffInvite(incoming(), emailKey) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isSuperAdmin() &&
+        isValidStaffInvite(incoming(), emailKey) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- Private Student Profiles (PII Isolated) ----
+    match /students/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isStaff());
+      allow list: if isStaff();
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidStudent(incoming(), uid) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email.lower() == request.auth.token.email.lower() &&
+        incoming().registeredAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/passes/$(incoming().passToken));
+      allow update: if isValidId(uid) &&
+        isValidStudent(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().passToken == existing().passToken &&
+        incoming().registeredAt == existing().registeredAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'college', 'workshopIds', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(uid);
+    }
+
+    // ---- Opaque QR Pass Token Registry (1-to-1 bound to Student UID, no email PII) ----
+    match /passes/{passToken} {
+      allow get: if isValidId(passToken) &&
+        isValidPassToken(passToken) &&
+        (isStaff() || (isVerifiedUser() && existing().studentUid == request.auth.uid));
+      allow list: if isStaff();
+      allow create: if isVerifiedUser() &&
+        isValidId(passToken) &&
+        isValidPass(incoming(), passToken) &&
+        incoming().studentUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/students/$(request.auth.uid)).data.passToken == passToken;
+      allow update: if isValidId(passToken) &&
+        isValidPass(incoming(), passToken) &&
+        incoming().passToken == existing().passToken &&
+        incoming().studentUid == existing().studentUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isSuperAdmin() ||
+          (
+            isOwner(existing().studentUid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['workshopIds', 'studentName'])
+          )
+        );
+      allow delete: if isSuperAdmin() && isValidId(passToken);
+    }
+
+    // ---- Deterministic Workshop Seat Lock ----
+    match /registrations/{regId} {
+      allow get: if isValidId(regId) && (isStaff() || (isVerifiedUser() && existing().studentUid == request.auth.uid));
+      allow list: if isStaff() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(regId) &&
+        isValidRegistration(incoming(), regId) &&
+        incoming().studentUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/workshops/$(incoming().workshopId)) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isSuperAdmin() && isValidId(regId);
+    }
+
+    // ---- Atomic Check-In Ledger (No Duplicates Allowed) ----
+    match /attendance/{attendanceId} {
+      allow get: if isValidId(attendanceId) && (isStaff() || (isVerifiedUser() && existing().studentUid == request.auth.uid));
+      allow list: if isStaff() || (isVerifiedUser() && resource.data.studentUid == request.auth.uid);
+      allow create: if isOperatorOrAdmin() &&
+        isValidId(attendanceId) &&
+        isValidAttendance(incoming(), attendanceId) &&
+        incoming().operatorUid == request.auth.uid &&
+        incoming().operatorEmail.lower() == request.auth.token.email.lower() &&
+        exists(/databases/$(database)/documents/passes/$(incoming().passToken)) &&
+        incoming().workshopId in get(/databases/$(database)/documents/passes/$(incoming().passToken)).data.workshopIds &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isSuperAdmin() && isValidId(attendanceId);
+    }
+
+    // ---- Immutable Append-Only Audit Logs ----
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isOperatorOrAdmin() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming(), logId) &&
+        incoming().operatorUid == request.auth.uid &&
+        incoming().operatorEmail.lower() == request.auth.token.email.lower() &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
